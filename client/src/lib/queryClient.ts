@@ -73,6 +73,20 @@ export interface Session {
   firstName?: string;
   role?: "admin" | "member";
   playerId?: string;
+  /**
+   * When this token stops working, as epoch ms.
+   *
+   * VERIFY: session-expiry-tracked
+   *
+   * The server has always minted tokens with a 30-day life and returned
+   * expiresInDays at sign-in — the client simply threw that away. So after
+   * thirty days the app went on presenting a dead token on every request,
+   * forever. Reads still came from IndexedDB and looked perfectly healthy;
+   * only writes failed, into a console warning nobody reads and a sync badge
+   * that never cleared. Knowing the expiry lets a stale session be treated as
+   * no session at all, which prompts a fresh sign-in instead.
+   */
+  expiresAt?: number;
 }
 
 const authWatchers = new Set<(s: Session | null) => void>();
@@ -82,7 +96,13 @@ export function getSession(): Session | null {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw);
-    return s?.token ? s : null;
+    if (!s?.token) return null;
+    // An expired token is worse than no token: it looks signed in and fails
+    // every write. Sessions saved before this field existed have no
+    // expiresAt and are left alone — the server will reject them and the
+    // unauthorized handler below clears them on the first call.
+    if (typeof s.expiresAt === "number" && s.expiresAt < Date.now()) return null;
+    return s;
   } catch { return null; }
 }
 
@@ -146,6 +166,8 @@ export async function signInWithGoogle(idToken: string): Promise<Session> {
     firstName: b.data.firstName || String(b.data.name || "").split(" ")[0] || "",
     role: b.data.role === "admin" ? "admin" : "member",
     playerId: b.data.playerId || "",
+    expiresAt: Date.now() +
+      (Number(b.data.expiresInDays) || 30) * 24 * 60 * 60 * 1000,
   };
   // A different account must not inherit the last one's cached rounds
   if (readLastAccount() && readLastAccount() !== s.email) await wipeLocalData();
@@ -523,7 +545,23 @@ async function call<T>(action: string, payload: unknown = {}, timeoutMs = CALL_T
   }
   if (!r.ok) throw new Error(`${action}: HTTP ${r.status}`);
   const b = await parseJson(r, action);
-  if (!b.ok) throw new Error(`${action}: ${b.error}`);
+  if (!b.ok) {
+    /**
+     * "unauthorized" means the server would not accept this token — almost
+     * always because it has passed its thirty days.
+     *
+     * Previously this surfaced as an ordinary failure, so the app kept the
+     * dead token and retried with it indefinitely. Clearing it here turns a
+     * permanent silent failure into a visible signed-out state, which the
+     * sign-in prompt can actually resolve. Shared links are left alone: they
+     * are meant to work without credentials.
+     */
+    if (String(b.error) === "unauthorized" && getSession() && !onPublicRoute()) {
+      setSession(null);
+      throw new Error(`${action}: your sign-in expired — sign in again`);
+    }
+    throw new Error(`${action}: ${b.error}`);
+  }
   return b.data as T;
 }
 
@@ -546,6 +584,9 @@ export const newId = () =>
 // ── Sync queue ─────────────────────────────────────────────────────────────
 
 let syncing = false;
+/** Why the last flush could not finish, for the UI to show. */
+export let lastSyncError: string | null = null;
+export const getLastSyncError = () => lastSyncError;
 const watchers = new Set<(n: number) => void>();
 
 export function onSyncChange(fn: (n: number) => void) {
@@ -560,6 +601,7 @@ const announce = async () => { const n = await pending(); watchers.forEach(f => 
 export async function flush(): Promise<void> {
   if (syncing || !navigator.onLine || !isConfigured()) return;
   syncing = true;
+  lastSyncError = null;
   try {
     for (const local of (await allRounds()).filter(r => r.dirty)) {
       try {
@@ -573,7 +615,21 @@ export async function flush(): Promise<void> {
         if (now && now.touched === local.touched) await putStored({ ...now, dirty: false });
       } catch (e) {
         console.warn("[sync] deferred", local.round.id, e);
-        break;
+        /**
+         * Skip this round, try the rest.
+         *
+         * This used to `break`, which made the queue head-of-line blocked: a
+         * single round the server would never accept stopped every round
+         * behind it from syncing, with nothing on screen but a counter that
+         * would not go down. One stuck item should cost you that item, not
+         * the whole queue.
+         *
+         * An expired sign-in is the exception — every remaining round would
+         * fail the same way, so stop and let the signed-out state show.
+         */
+        if (/sign-in expired|unauthorized/i.test(String((e as Error)?.message))) break;
+        lastSyncError = String((e as Error)?.message || e);
+        continue;
       }
     }
   } finally { syncing = false; await announce(); }
