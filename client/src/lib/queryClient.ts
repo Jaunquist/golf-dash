@@ -502,6 +502,20 @@ export async function setTeams(
   return call("setTeams", { roundId, teamAssignment, teamNames });
 }
 
+/**
+ * Change the name other players see, and keep the local session in step.
+ *
+ * The session carries name and firstName for pre-filling a new round, so a
+ * rename that only reached the sheet would leave this device still putting
+ * the old one on scorecards until the next sign-in.
+ */
+export async function updateMyName(name: string): Promise<{ name: string; firstName: string }> {
+  const res = await call<{ name: string; firstName: string }>("updateMyName", { name });
+  const cur = getSession();
+  if (cur) setSession({ ...cur, name: res.name, firstName: res.firstName });
+  return res;
+}
+
 /** Every flight in one event, with scores, for the combined leaderboard. */
 export async function eventRounds(eventId: string): Promise<any> {
   return call("eventRounds", { eventId });

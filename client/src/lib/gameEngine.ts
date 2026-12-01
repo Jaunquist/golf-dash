@@ -7,6 +7,7 @@
  */
 
 export type GameType =
+  | "team_stroke"
   | "best_ball"
   | "best_ball_pairs"
   | "high_low"
@@ -58,6 +59,12 @@ export interface GameOptions {
   solo?: boolean;
   ghost?: boolean;
 
+  /**
+   * team_stroke: how many of a side's scores count on each hole.
+   * Unset or 0 counts every score (aggregate); 2 counts the best two.
+   */
+  countingScores?: number;
+
   // skins: carry a tied hole's skin forward onto the next hole
   carryOver?: boolean;           // default true
   skinValue?: number;            // points per skin, default 1
@@ -75,12 +82,12 @@ export interface GameOptions {
 }
 
 /** Standard WHS-style Stableford: points against net par. */
-const STABLEFORD_DEFAULT = {
+export const STABLEFORD_DEFAULT = {
   albatross: 5, eagle: 4, birdie: 3, par: 2, bogey: 1, double: 0,
 };
 
 /** Modified Stableford rewards risk: bogeys cost you, eagles pay well. */
-const STABLEFORD_MODIFIED = {
+export const STABLEFORD_MODIFIED = {
   albatross: 8, eagle: 5, birdie: 2, par: 0, bogey: -1, double: -3,
 };
 
@@ -237,6 +244,59 @@ export function computeGameResults(
           } else {
             holeResult.note = "Tie";
           }
+        }
+        break;
+      }
+
+      /**
+       * Team stroke play.
+       *
+       * VERIFY: team-stroke-lower-wins
+       *
+       * The only format here where a LOWER total wins, which is why
+       * lowerWins() exists below — every display that ranks sides has to flip
+       * for it, and a leaderboard that silently sorts the worst team to the
+       * top is the kind of bug nobody reports because they assume they read
+       * it wrong.
+       *
+       * countingScores decides how many of a side's scores count on each
+       * hole: unset or 0 means all of them (aggregate), 2 means the best two
+       * of however many are playing. Aggregate is brutal with mixed
+       * handicaps — one blow-up sinks the side — so best-N is what most
+       * societies actually play.
+       *
+       * Points carry the strokes themselves rather than a win, booked to one
+       * representative so a side's cumulative total is its score and not its
+       * score times its size. winners still marks the side that took the hole
+       * outright, which is only ever informational here.
+       */
+      case "team_stroke": {
+        if (!anyNull) {
+          const teamMap: Record<number, Player[]> = {};
+          players.forEach(p => {
+            const t = playerTeam(p, players, ta);
+            if (!teamMap[t]) teamMap[t] = [];
+            teamMap[t].push(p);
+          });
+          const teamNums = Object.keys(teamMap).map(Number).sort();
+
+          const counting = Math.max(0, Number(options.countingScores) || 0);
+          const teamTotal: Record<number, number> = {};
+          teamNums.forEach(t => {
+            const sorted = teamMap[t].map(p => playScores[p.id]!).sort((a, b) => a - b);
+            // 0 or a number at least the side's size means every score counts
+            const take = counting > 0 ? Math.min(counting, sorted.length) : sorted.length;
+            teamTotal[t] = sorted.slice(0, take).reduce((acc, v) => acc + v, 0);
+          });
+
+          teamNums.forEach(t => {
+            holeResult.points[teamMap[t][0].id] = teamTotal[t];
+          });
+
+          const low = Math.min(...Object.values(teamTotal));
+          const best = teamNums.filter(t => teamTotal[t] === low);
+          if (best.length === 1) holeResult.winners = teamMap[best[0]].map(p => p.id);
+          else holeResult.note = "Tie";
         }
         break;
       }
@@ -514,6 +574,28 @@ export function computeGameResults(
 }
 
 // Compute cumulative totals across holes
+/**
+ * True for the formats where the LOWEST total wins.
+ *
+ * Every other game here accumulates points, so each ranking display sorts
+ * descending and nobody had to think about it. Stroke play accumulates
+ * strokes, and a leaderboard that sorts those descending puts the worst side
+ * on top — which reads as a plausible result rather than an obvious bug, so
+ * it would go unreported. Anything that sorts or picks a leader must ask this
+ * rather than assume.
+ */
+export function lowerWins(gameType: GameType | string): boolean {
+  return gameType === "team_stroke";
+}
+
+/** Rank entries for any format, respecting lowerWins. */
+export function rankByTotal<T>(
+  items: T[], total: (t: T) => number, gameType: GameType | string,
+): T[] {
+  const dir = lowerWins(gameType) ? 1 : -1;
+  return [...items].sort((a, b) => dir * (total(a) - total(b)));
+}
+
 export function cumulativeTotals(holeResults: HoleResult[], players: Player[]): Record<number, number> {
   const totals: Record<number, number> = {};
   players.forEach(p => { totals[p.id] = 0; });

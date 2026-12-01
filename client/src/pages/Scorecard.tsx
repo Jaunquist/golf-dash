@@ -24,6 +24,7 @@ import type { FactSheetInput } from "@/lib/roundFacts";
 import { canEditRound, onAuthChange, isAdmin } from "@/lib/queryClient";
 import {
   computeGameResults, cumulativeTotals, scoreCssClass, handicapStrokesOnHole,
+  lowerWins, STABLEFORD_DEFAULT, STABLEFORD_MODIFIED,
   type Player as GPlayer
 } from "@/lib/gameEngine";
 import type { Round, RoundPlayer, HoleScore, FairwayResult } from "@shared/schema";
@@ -37,6 +38,7 @@ const GAME_LABELS: Record<string, string> = {
   twelves: "Twelves",
   match_play: "Match Play",
   match_play_indiv: "Match Play",
+  team_stroke: "Team Stroke Play",
 };
 
 const PLAYER_COLORS = [
@@ -46,7 +48,7 @@ const PLAYER_COLORS = [
   "text-purple-500 dark:text-purple-400",
 ];
 
-const TEAM_GAME_TYPES = ["best_ball_pairs", "high_low_pairs", "match_play"];
+const TEAM_GAME_TYPES = ["best_ball_pairs", "high_low_pairs", "match_play", "team_stroke"];
 // For edit game mode: match_play is the team variant of match_play_indiv
 const GAME_TYPE_TO_BASE: Record<string, string> = {
   best_ball: "best_ball", best_ball_pairs: "best_ball",
@@ -120,6 +122,19 @@ export default function Scorecard() {
   const [editTeamMode, setEditTeamMode] = useState<"individual" | "team">("individual");
   const [editScoringMode, setEditScoringMode] = useState<string>("net_auto");
   const [editPtsPerHole, setEditPtsPerHole] = useState(1);
+  /**
+   * Modified Stableford points scale.
+   *
+   * VERIFY: stableford-scale-editor
+   *
+   * The engine has read stablefordPoints from the start and
+   * STABLEFORD_MODIFIED was always its default, but nothing ever let anyone
+   * change it — so "Modified Stableford" meant one fixed scale, and a group
+   * that plays a different one had no way to say so. Six numbers, stored
+   * with the round like every other game option.
+   */
+  const [editStableford, setEditStableford] =
+    useState<Record<string, number>>({ ...STABLEFORD_MODIFIED });
   const [editPairsTiebreaker, setEditPairsTiebreaker] = useState(false);
   const [editSecondScoreTiebreaker, setEditSecondScoreTiebreaker] = useState(false);
   // Hole HCP inline edits (in Edit Game Mode)
@@ -1484,7 +1499,17 @@ export default function Scorecard() {
             colour: PLAYER_C[i] ?? GREEN,
           }));
         }
-        standings.sort((a, b) => b.pts - a.pts);
+        /**
+         * Stroke play ranks the other way.
+         *
+         * Every other format here accumulates points, so this sorted
+         * descending and nobody had to think about it. Stroke play
+         * accumulates strokes, and sorting those descending crowns the WORST
+         * side — which looks like a plausible result rather than a bug, so it
+         * would never get reported.
+         */
+        const low = lowerWins(round.gameType);
+        standings.sort((a, b) => (low ? a.pts - b.pts : b.pts - a.pts));
 
         const top = standings[0]?.pts ?? 0;
         const leaders = standings.filter(x => x.pts === top && top > 0);
@@ -1645,6 +1670,13 @@ export default function Scorecard() {
                   // sheet would open with nothing selected, then save that
                   // dead value straight back.
                   setEditScoringMode(opts.scoringMode === "gross" ? "gross" : "net_auto");
+                  // Seed from the round, falling back to whichever scale the
+                  // chosen variant implies rather than a single hardcoded one.
+                  setEditStableford({
+                    ...(String(data?.round?.gameType) === "stableford_modified"
+                      ? STABLEFORD_MODIFIED : STABLEFORD_DEFAULT),
+                    ...(opts.stablefordPoints ?? {}),
+                  });
                   setEditPtsPerHole(opts.ptsPerHole ?? 1);
                   setEditPairsTiebreaker(opts.pairsTiebreaker ?? false);
                   setEditSecondScoreTiebreaker(opts.secondScoreTiebreaker ?? false);
@@ -2407,6 +2439,60 @@ export default function Scorecard() {
             </div>
           )}
 
+
+            {/*
+              Modified Stableford scale.
+
+              Six numbers, because the format is defined by them — a group
+              that plays eagles at 6 rather than 5 is playing a different
+              game, and previously had no way to say so. Negative values are
+              the point of the format, so the inputs accept them.
+            */}
+            {(editGameType === "stableford_modified" || editGameType === "stableford") && (
+              <div className="space-y-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-xs font-semibold">Points scale</span>
+                  <button
+                    onClick={() => setEditStableford({
+                      ...(editGameType === "stableford_modified"
+                        ? STABLEFORD_MODIFIED : STABLEFORD_DEFAULT),
+                    })}
+                    className="ml-auto text-[10px] text-muted-foreground hover:text-foreground
+                               underline underline-offset-2"
+                  >
+                    Reset
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {([
+                    ["albatross", "Albatross"], ["eagle", "Eagle"], ["birdie", "Birdie"],
+                    ["par", "Par"], ["bogey", "Bogey"], ["double", "Double+"],
+                  ] as [string, string][]).map(([key, label]) => (
+                    <label key={key} className="min-w-0">
+                      <span className="block text-[10px] text-muted-foreground mb-1 truncate">
+                        {label}
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        value={editStableford[key] ?? 0}
+                        onChange={e => setEditStableford(prev => ({
+                          ...prev,
+                          [key]: Number(e.target.value) || 0,
+                        }))}
+                        className="w-full h-9 rounded-lg border border-border bg-background
+                                   px-2 text-sm text-center tabular-nums"
+                      />
+                    </label>
+                  ))}
+                </div>
+                <p className="text-[10px] text-muted-foreground/70 leading-snug">
+                  Relative to net par. Negative values are allowed — that is what
+                  makes the modified version punish a bad hole.
+                </p>
+              </div>
+            )}
+
           {/* Teammate picker — shown when team mode active */}
           {editTeamMode === "team" && players.length >= 2 && (() => {
             const sorted = [...players].sort((a, b) => a.position - b.position);
@@ -2550,6 +2636,8 @@ export default function Scorecard() {
                 ...gameOpts,
                 scoringMode: editScoringMode,
                 ptsPerHole: editPtsPerHole,
+                ...(editGameType === "stableford_modified" || editGameType === "stableford"
+                  ? { stablefordPoints: editStableford } : {}),
                 pairsTiebreaker: editPairsTiebreaker,
                 secondScoreTiebreaker: editSecondScoreTiebreaker,
                 ...(ta ? { teamAssignment: ta } : {}),

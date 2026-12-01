@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { onAuthChange, signInWithGoogle, signOut, canEdit, publicEndpoint,
-  setEndpoint, type Session } from "@/lib/queryClient";
+  setEndpoint, updateMyName, type Session } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { LogOut } from "lucide-react";
+import { LogOut, Pencil } from "lucide-react";
 
 const CLIENT_ID =
   "667310518129-f9p6e6rerc9efnpmciob1km16hn5lthv.apps.googleusercontent.com";
@@ -157,7 +157,24 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 export function SignInButton({ compact = false }: { compact?: boolean }) {
   const [session, setSession] = useState<Session | null>(null);
   const [open, setOpen] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState("");
+  const [savingName, setSavingName] = useState(false);
   useEffect(() => onAuthChange(setSession), []);
+
+  async function commitName() {
+    const next = draftName.trim();
+    if (!next) return;
+    setSavingName(true);
+    try {
+      await updateMyName(next);
+      setEditingName(false);
+    } catch {
+      // Leave the field open with the text intact so the attempt is not lost
+    } finally {
+      setSavingName(false);
+    }
+  }
 
   // Already editable via the stored secret — nothing to prompt for
   if (!session && canEdit()) return null;
@@ -176,6 +193,49 @@ export function SignInButton({ compact = false }: { compact?: boolean }) {
   if (session) {
     if (compact) return null;
     return (
+      <div className="flex items-center gap-3">
+        {/*
+          Display name.
+
+          VERIFY: display-name-editor
+
+          Seeded from the Google profile at sign-in and editable from here,
+          because a Google account often carries a full legal name nobody is
+          called on a scorecard. This is the name that pre-fills a new round,
+          so changing it here changes what the group sees.
+        */}
+        {editingName ? (
+          <span className="flex items-center gap-1">
+            <input
+              value={draftName}
+              onChange={e => setDraftName(e.target.value.slice(0, 40))}
+              onKeyDown={e => {
+                if (e.key === "Enter") void commitName();
+                if (e.key === "Escape") setEditingName(false);
+              }}
+              autoFocus
+              className="h-7 w-28 rounded-lg border border-border bg-background px-2 text-xs"
+              aria-label="Your display name"
+            />
+            <button
+              onClick={() => void commitName()}
+              disabled={savingName || !draftName.trim()}
+              className="text-xs font-medium text-primary disabled:opacity-40"
+            >
+              {savingName ? "…" : "Save"}
+            </button>
+          </span>
+        ) : (
+          <button
+            onClick={() => { setDraftName(session.name || ""); setEditingName(true); }}
+            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            title="Change the name other players see"
+          >
+            <Pencil size={11} />
+            {session.name || session.email.split("@")[0]}
+          </button>
+        )}
+
       <button
         onClick={() => signOut()}
         className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
@@ -183,6 +243,7 @@ export function SignInButton({ compact = false }: { compact?: boolean }) {
       >
         <LogOut size={13} /> Sign out
       </button>
+      </div>
     );
   }
 
