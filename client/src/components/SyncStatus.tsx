@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, CloudOff, RefreshCw, CloudUpload } from "lucide-react";
-import { onSyncChange, flush, isConfigured } from "@/lib/queryClient";
+import { onSyncChange, flush, isConfigured, getLastSyncError } from "@/lib/queryClient";
 
 /**
  * Floating sync indicator.
@@ -19,7 +19,19 @@ export default function SyncStatus() {
   const [busy, setBusy] = useState(false);
   const [justCleared, setJustCleared] = useState(false);
 
-  useEffect(() => onSyncChange(setPending), []);
+  /**
+   * Why the queue is stuck, not just that it is.
+   *
+   * A counter that will not go down says nothing about whether the network is
+   * out, the sign-in has expired or one round is being refused — and the
+   * reason only ever reached the console. onSyncChange fires after every
+   * flush, so this is the moment the latest reason is known.
+   */
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => onSyncChange(n => {
+    setPending(n);
+    setErr(n > 0 ? getLastSyncError() : null);
+  }), []);
 
   useEffect(() => {
     const on = () => setOnline(true);
@@ -57,13 +69,31 @@ export default function SyncStatus() {
   const synced = pending === 0;
 
   return (
+    <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-1.5">
+      {/*
+        The reason, when there is one.
+
+        Sits above the badge rather than inside it so the pill keeps its shape
+        and the message can run to a readable length. Shown only while
+        something is actually stuck.
+      */}
+      {err && !synced && online && (
+        <div className="max-w-[16rem] rounded-xl bg-card border border-border
+                        px-3 py-2 shadow-lg">
+          <p className="text-[10px] leading-snug text-muted-foreground break-words">
+            {/sign-in expired|unauthorized/i.test(err)
+              ? "Your sign-in expired. Sign out and back in to finish syncing."
+              : err}
+          </p>
+        </div>
+      )}
     <button
       type="button"
       onClick={retry}
       disabled={synced || !online}
       aria-live="polite"
       className={[
-        "fixed bottom-4 right-4 z-50 flex items-center gap-2",
+        "flex items-center gap-2",
         "rounded-full px-3.5 py-2 text-xs font-medium shadow-lg",
         "transition-all duration-300",
         synced
@@ -90,5 +120,6 @@ export default function SyncStatus() {
         </>
       )}
     </button>
+    </div>
   );
 }
