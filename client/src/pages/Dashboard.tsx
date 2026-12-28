@@ -322,6 +322,19 @@ function DashboardInner() {
   const activeRounds = allRounds.filter(r => r.status === "active");
 
   // Round history, newest first, grouped by month
+  /**
+   * Which month groups are expanded.
+   *
+   * VERIFY: history-months-collapsed
+   *
+   * Absent an entry, a group is open only if it is the newest — so the list
+   * opens showing this month's rounds and every earlier month as a single
+   * line. The alternative, seeding a set once the data arrives, goes wrong
+   * the moment a new round creates a new newest month: the seed has already
+   * run, so the month you just played would open collapsed.
+   */
+  const [openMonths, setOpenMonths] = useState<Record<string, boolean>>({});
+
   const historyGroups = useMemo(() => {
     const groups: { label: string; rounds: Round[] }[] = [];
     [...allRounds]
@@ -619,11 +632,38 @@ function DashboardInner() {
         {/* Admin — renders nothing for a member account */}
         <AdminPanel />
 
+        {/*
+          Appearance — above the history, not below it.
+
+          It sat under Round history until that list got long enough to bury
+          it: a setting behind twenty-five round cards may as well not exist,
+          and the list only grows. Anything of fixed height belongs above
+          anything unbounded.
+        */}
+        <section>
+          <ThemePicker />
+        </section>
+
         {/* 8 · History */}
         <section>
           <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
             Round history
           </h2>
+
+          {/*
+            The reminder, built in rather than remembered.
+
+            Collapsing the months buys room up to roughly fifty rounds; past
+            that the list wants a page of its own with filters. Saying so here
+            means it surfaces at the moment it becomes true, on whichever
+            device, without depending on anyone recalling the conversation.
+          */}
+          {admin && allRounds.length >= 50 && (
+            <p className="text-[11px] text-muted-foreground/70 leading-snug mb-3">
+              {allRounds.length} rounds. Worth moving these to a page of their
+              own now, with filters by course and year.
+            </p>
+          )}
 
           {loadingHistory ? (
             <div className="space-y-2">
@@ -647,17 +687,43 @@ function DashboardInner() {
               <p className="text-[10px] text-muted-foreground/60">
                 Swipe a round left to edit or delete
               </p>
-              {historyGroups.map(group => (
+              {historyGroups.map((group, gi) => {
+                const open = openMonths[group.label] ?? gi === 0;
+                return (
                 <div key={group.label} className="space-y-2">
-                  <div className="flex items-baseline gap-2">
+                  <button
+                    onClick={() => setOpenMonths(m => ({ ...m, [group.label]: !open }))}
+                    aria-expanded={open}
+                    className="flex items-baseline gap-2 w-full text-left py-1
+                               hover:text-foreground transition-colors"
+                  >
+                    <ChevronDown
+                      size={12}
+                      className={`text-muted-foreground transition-transform shrink-0 self-center ${open ? "" : "-rotate-90"}`}
+                    />
                     <h3 className="text-[11px] font-semibold text-muted-foreground">{group.label}</h3>
                     <span className="text-[10px] text-muted-foreground/50 tabular">
                       {group.rounds.length}
                     </span>
-                  </div>
+                    {/* A collapsed month still says how it went, so you can
+                        find the right one without opening three of them. */}
+                    {/* Only once the numbers are in: Math.min over a month
+                        whose stats have not loaded is Infinity, and "best
+                        Infinity" is a worse header than no header. */}
+                    {!open && (() => {
+                      const g = group.rounds
+                        .map(r => statsById.get(String(r.id))?.gross)
+                        .filter((n): n is number => typeof n === "number");
+                      return g.length ? (
+                        <span className="text-[10px] text-muted-foreground/50 ml-auto shrink-0 tabular-nums">
+                          best {Math.min(...g)}
+                        </span>
+                      ) : null;
+                    })()}
+                  </button>
                   {/* Narrower than the page and flush left, so the right-hand
                       strip is somewhere to scroll without landing on a round */}
-                  {group.rounds.map(r => (
+                  {open && group.rounds.map(r => (
                     <div key={r.id} className="w-[86%] sm:w-full">
                       <SwipeableRoundCard
                         round={r}
@@ -668,20 +734,10 @@ function DashboardInner() {
                     </div>
                   ))}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
-        </section>
-
-        {/*
-          Appearance.
-
-          Last on the dashboard and collapsed, because it is a thing you set
-          once and then forget — not something to scroll past on the way to
-          your rounds every time.
-        */}
-        <section className="mt-8">
-          <ThemePicker />
         </section>
       </main>
 
