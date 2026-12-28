@@ -19,6 +19,7 @@ import {
 import type { Round } from "@shared/schema";
 import { statsForRounds, type RoundDetail, type RoundStats } from "@/lib/roundStats";
 import TrendChart from "@/components/TrendChart";
+import ThemePicker from "@/components/ThemePicker";
 import InsightPanel from "@/components/InsightPanel";
 import PerformancePanel from "@/components/PerformancePanel";
 import AdminPanel from "@/components/AdminPanel";
@@ -670,6 +671,17 @@ function DashboardInner() {
               ))}
             </div>
           )}
+        </section>
+
+        {/*
+          Appearance.
+
+          Last on the dashboard and collapsed, because it is a thing you set
+          once and then forget — not something to scroll past on the way to
+          your rounds every time.
+        */}
+        <section className="mt-8">
+          <ThemePicker />
         </section>
       </main>
 

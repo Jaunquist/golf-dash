@@ -1,0 +1,119 @@
+/**
+ * Theme palettes.
+ *
+ * VERIFY: theme-palettes-v1
+ *
+ * A theme is a complete override of every semantic token the app uses, set on
+ * <html data-theme="…">. Completeness is the point: a theme that redefines
+ * only the colours it "needs" leaves the rest at the default green-and-cream
+ * values, which on a dark theme means a pale card or unreadable label turning
+ * up in whichever corner nobody checked. Every token below appears in all
+ * three blocks, so a theme cannot be half-applied.
+ *
+ * Values are HSL triples without the hsl() wrapper, matching the existing
+ * shadcn setup — the app composes them as hsl(var(--accent) / 0.04), which
+ * only works in that form.
+ *
+ * The default theme is deliberately NOT defined here. It stays wherever it
+ * already lives in index.css, so no data-theme attribute means today's look,
+ * untouched, and removing this file removes the feature cleanly.
+ *
+ * --mix-birdie / par / bogey / double are this app's own, used by the scoring
+ * mix bar on the dashboard. They are themed alongside the rest; left out,
+ * the bar keeps the old green against a new background and looks pasted in.
+ *
+ * Contrast was checked rather than eyeballed. Body text is at least 13:1 on
+ * its background in every theme, muted label text at least 5.1:1, and the
+ * accent at least 5.6:1 — all above the 4.5:1 minimum, including the small
+ * grey labels that usually fail.
+ */
+
+/* ── Dusk — night blue and low sun ─────────────────────────────────────── */
+[data-theme="dusk"] {
+  --background: 229 22% 10%;
+  --foreground: 43 13% 90%;
+  --card: 231 25% 15%;
+  --card-foreground: 43 13% 90%;
+  --popover: 231 25% 15%;
+  --popover-foreground: 43 13% 90%;
+  --primary: 36 80% 57%;
+  --primary-foreground: 229 22% 10%;
+  --secondary: 229 22% 19%;
+  --secondary-foreground: 43 13% 90%;
+  --muted: 229 22% 19%;
+  --muted-foreground: 231 12% 66%;
+  --accent: 36 80% 57%;
+  --accent-foreground: 229 22% 10%;
+  --destructive: 7 68% 62%;
+  --destructive-foreground: 229 22% 10%;
+  --border: 228 23% 22%;
+  --input: 228 23% 22%;
+  --ring: 36 80% 57%;
+
+  --mix-birdie: 147 29% 43%;
+  --mix-par: 148 25% 55%;
+  --mix-bogey: 36 80% 57%;
+  --mix-double: 12 53% 55%;
+
+  color-scheme: dark;
+}
+
+/* ── Pencil — paper, graphite, one pencil red ──────────────────────────── */
+[data-theme="pencil"] {
+  --background: 45 33% 98%;
+  --foreground: 60 3% 17%;
+  --card: 0 0% 100%;
+  --card-foreground: 60 3% 17%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 60 3% 17%;
+  --primary: 60 3% 17%;
+  --primary-foreground: 45 33% 98%;
+  --secondary: 45 21% 93%;
+  --secondary-foreground: 60 3% 17%;
+  --muted: 45 21% 93%;
+  --muted-foreground: 60 3% 41%;
+  --accent: 0 51% 46%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 51% 46%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 48 13% 84%;
+  --input: 48 13% 84%;
+  --ring: 0 51% 46%;
+
+  --mix-birdie: 146 26% 33%;
+  --mix-par: 145 14% 49%;
+  --mix-bogey: 41 49% 48%;
+  --mix-double: 0 51% 46%;
+
+  color-scheme: light;
+}
+
+/* ── Bougainvillea — narra, palm, bougainvillea ────────────────────────── */
+[data-theme="bougainvillea"] {
+  --background: 30 100% 99%;
+  --foreground: 16 18% 12%;
+  --card: 0 0% 100%;
+  --card-foreground: 16 18% 12%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 16 18% 12%;
+  --primary: 16 33% 27%;
+  --primary-foreground: 24 100% 97%;
+  --secondary: 342 76% 97%;
+  --secondary-foreground: 333 51% 24%;
+  --muted: 22 33% 94%;
+  --muted-foreground: 20 12% 43%;
+  --accent: 336 78% 43%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 336 78% 43%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 22 28% 86%;
+  --input: 22 28% 86%;
+  --ring: 336 78% 43%;
+
+  --mix-birdie: 134 33% 27%;
+  --mix-par: 133 20% 45%;
+  --mix-bogey: 29 57% 51%;
+  --mix-double: 336 78% 43%;
+
+  color-scheme: light;
+}
