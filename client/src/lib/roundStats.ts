@@ -71,6 +71,13 @@ export interface RoundStats {
   fairwayAttempts: number | null;
   fairwayPct: number | null;
   mishits: number | null;
+  /** Par 3s on which tee-shot data was recorded. Null when the round has none. */
+  par3Tracked: number | null;
+  par3Green: number | null;
+  par3Short: number | null;
+  par3Long: number | null;
+  par3Left: number | null;
+  par3Right: number | null;
 }
 
 function round1(v: number): number { return Math.round(v * 10) / 10; }
@@ -116,6 +123,8 @@ export function statsForRound(detail: RoundDetail): RoundStats | null {
   let scrambleAtt = 0, scrambleOk = 0;
   let penalties = 0, havePenalties = false;
   let fairwaysHit = 0, fairwayAttempts = 0, mishits = 0, haveFairways = false;
+  let p3Att = 0, p3Green = 0, p3Short = 0, p3Long = 0, p3Left = 0, p3Right = 0;
+  let haveP3 = false;
 
   const mix: Record<ScoreBucket, number> = { birdie: 0, par: 0, bogey: 0, double: 0 };
   const byPar: RoundStats["byPar"] = {};
@@ -158,6 +167,25 @@ export function statsForRound(detail: RoundDetail): RoundStats | null {
       fairwayAttempts++;
       if (fw === "hit") fairwaysHit++;
       if (mis) mishits++;
+    }
+
+    // Par 3s: where a missed tee shot finished. Unlike a fairway there is no
+    // "hit" value to store — the green is the target, so nothing selected
+    // means it was found. The attempt counter therefore keys off the mishit
+    // flag, which is written on every hole of a tracked round and blank on
+    // rounds played before any of this existed.
+    if (holePar === 3 && mis != null) {
+      haveP3 = true;
+      p3Att++;
+      const tm = (s as any).teeMiss as string | null | undefined;
+      if (tm === "short") p3Short++;
+      else if (tm === "long") p3Long++;
+      else if (tm === "left") p3Left++;
+      else if (tm === "right") p3Right++;
+      // Nothing tagged: count a green only where the card shows one, which on
+      // a par 3 is strokes minus putts of 1. Deriving it by subtraction would
+      // quietly turn every hole you forgot to tag into a green in regulation.
+      else if (s?.putts != null && st - s.putts <= 1) p3Green++;
     }
 
     // Putting and GIR
@@ -232,6 +260,12 @@ export function statsForRound(detail: RoundDetail): RoundStats | null {
     fairwayPct: haveFairways && fairwayAttempts
       ? Math.round((fairwaysHit / fairwayAttempts) * 100) : null,
     mishits: haveFairways ? mishits : null,
+    par3Tracked: haveP3 ? p3Att : null,
+    par3Green: haveP3 ? p3Green : null,
+    par3Short: haveP3 ? p3Short : null,
+    par3Long:  haveP3 ? p3Long  : null,
+    par3Left:  haveP3 ? p3Left  : null,
+    par3Right: haveP3 ? p3Right : null,
   };
 }
 
@@ -262,9 +296,21 @@ export interface Aggregate {
   avgPenalties: number | null;
   fairwayPct: number | null;
   mishitPct: number | null;
+  /**
+   * Par-3 tee shots, pooled. Counts rather than percentages: at roughly four
+   * and a half par 3s a round this sample grows slowly, and a percentage off a
+   * dozen holes reads far more settled than it is.
+   */
+  par3Tracked: number;
+  par3Green: number;
+  par3Short: number;
+  par3Long: number;
+  par3Right: number;
+  par3Left: number;
   /** Rounds that actually carried putt data, for the caveat line. */
   roundsWithPutts: number;
   roundsWithFairways: number;
+  roundsWithPar3: number;
 }
 
 function mean(xs: number[]): number | null {
@@ -321,6 +367,10 @@ export function aggregate(rs: RoundStats[]): Aggregate {
   const pooledFwAtt = withFw.reduce((s, r) => s + (r.fairwayAttempts ?? 0), 0);
   const pooledMishit = withFw.reduce((s, r) => s + (r.mishits ?? 0), 0);
 
+  const withP3 = rs.filter(r => r.par3Tracked != null);
+  const p3 = (k: keyof RoundStats) =>
+    withP3.reduce((s, r) => s + ((r[k] as number | null) ?? 0), 0);
+
   return {
     rounds: rs.length,
     holes,
@@ -345,7 +395,14 @@ export function aggregate(rs: RoundStats[]): Aggregate {
     fairwayPct: pooledFwAtt ? Math.round((pooledFwHit / pooledFwAtt) * 100) : null,
     mishitPct: pooledFwAtt ? Math.round((pooledMishit / pooledFwAtt) * 100) : null,
     roundsWithPutts: withPutts.length,
+    par3Tracked: p3("par3Tracked"),
+    par3Green: p3("par3Green"),
+    par3Short: p3("par3Short"),
+    par3Long: p3("par3Long"),
+    par3Left: p3("par3Left"),
+    par3Right: p3("par3Right"),
     roundsWithFairways: withFw.length,
+    roundsWithPar3: withP3.length,
   };
 }
 
