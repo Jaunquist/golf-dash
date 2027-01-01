@@ -359,6 +359,7 @@ export interface HoleScore {
   id: string; roundId: string; playerId: string;
   hole: number; strokes: number | null; putts: number | null;
   penalties?: number | null; fairway?: string | null; mishit?: number | null;
+  teeMiss?: string | null;
 }
 interface Bundle { round: Round; players: RoundPlayer[]; scores: HoleScore[]; }
 interface Stored extends Bundle { dirty: boolean; touched: string; }
@@ -500,20 +501,6 @@ export async function setTeams(
   teamNames?: Record<string, string>,
 ): Promise<any> {
   return call("setTeams", { roundId, teamAssignment, teamNames });
-}
-
-/**
- * Change the name other players see, and keep the local session in step.
- *
- * The session carries name and firstName for pre-filling a new round, so a
- * rename that only reached the sheet would leave this device still putting
- * the old one on scorecards until the next sign-in.
- */
-export async function updateMyName(name: string): Promise<{ name: string; firstName: string }> {
-  const res = await call<{ name: string; firstName: string }>("updateMyName", { name });
-  const cur = getSession();
-  if (cur) setSession({ ...cur, name: res.name, firstName: res.firstName });
-  return res;
 }
 
 /** Every flight in one event, with scores, for the combined leaderboard. */
@@ -713,6 +700,7 @@ function toSheetPlayer(p: RoundPlayer, scores: HoleScore[]) {
   const penalties: (number | null)[] = Array(18).fill(null);
   const fairways: (string | null)[] = Array(18).fill(null);
   const mishits: (number | null)[] = Array(18).fill(null);
+  const teeMisses: (string | null)[] = Array(18).fill(null);
   scores.filter(s => s.playerId === p.id).forEach(s => {
     if (s.hole >= 1 && s.hole <= 18) {
       strokes[s.hole - 1] = s.strokes;
@@ -720,6 +708,7 @@ function toSheetPlayer(p: RoundPlayer, scores: HoleScore[]) {
       penalties[s.hole - 1] = (s as any).penalties ?? null;
       fairways[s.hole - 1] = (s as any).fairway ?? null;
       mishits[s.hole - 1] = (s as any).mishit ?? null;
+      teeMisses[s.hole - 1] = (s as any).teeMiss ?? null;
     }
   });
   return {
@@ -729,7 +718,7 @@ function toSheetPlayer(p: RoundPlayer, scores: HoleScore[]) {
     par: p.par ?? "",
     handicap_index: p.handicapIndex,
     course_handicap: p.courseHandicap, position: p.position, strokes, putts,
-    penalties, fairways, mishits,
+    penalties, fairways, mishits, tee_misses: teeMisses,
     in_game: (p as any).inGame === 0 ? 0 : 1,
   };
 }
@@ -1198,6 +1187,7 @@ function fromPublicRound(id: string, pub: any) {
           penalties: p.penalties?.[i] ?? null,
           fairway: p.fairways?.[i] || null,
           mishit: p.mishits?.[i] ?? null,
+          teeMiss: p.tee_misses?.[i] || null,
         } as any);
       }
     });
@@ -1244,7 +1234,8 @@ async function load(id: string): Promise<Stored | null> {
                         hole: i + 1, strokes: st, putts: p.putts?.[i] ?? null,
                         penalties: p.penalties?.[i] ?? null,
                         fairway: p.fairways?.[i] || null,
-                        mishit: p.mishits?.[i] ?? null } as any);
+                        mishit: p.mishits?.[i] ?? null,
+                        teeMiss: p.tee_misses?.[i] || null } as any);
       });
     });
     const stored: Stored = { round, players, scores, dirty: false, touched: new Date().toISOString() };
@@ -1361,11 +1352,12 @@ async function setScoreInner(roundId: string, b: any): Promise<HoleScore> {
   const penalties = b.penalties == null ? null : Number(b.penalties);
   const fairway = b.fairway == null || b.fairway === "" ? null : String(b.fairway);
   const mishit = b.mishit == null ? null : (b.mishit ? 1 : 0);
+  const teeMiss = b.teeMiss == null || b.teeMiss === "" ? null : String(b.teeMiss);
 
   const scores = s.scores.filter(x => !(x.playerId === playerId && x.hole === hole));
   const entry: HoleScore = {
     id: `${playerId}-${hole}`, roundId, playerId, hole, strokes, putts,
-    penalties, fairway, mishit,
+    penalties, fairway, mishit, teeMiss,
   } as HoleScore;
   scores.push(entry);
 
