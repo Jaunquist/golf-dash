@@ -436,6 +436,68 @@ export default function InsightPanel({ rounds }: { rounds: RoundStats[] }) {
       >
         <ShortGame agg={agg} recent={split.recent} prior={split.prior} rounds={complete} />
       </Section>
+
+      {agg.par3Tracked > 0 && (
+        <Section
+          title="Par 3 tee shots"
+          hint="Where the tee shot finished. Short is the miss that points at contact or club selection rather than aim."
+          aside={
+            <span className="text-[10px] text-muted-foreground/60 tabular">
+              {agg.par3Tracked} tracked
+            </span>
+          }
+        >
+          <Par3Misses agg={agg} />
+        </Section>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Counts, not percentages.
+ *
+ * At roughly four and a half par 3s a round this sample grows slowly, and a
+ * percentage off a dozen holes reads far more settled than it is. Raw counts
+ * keep the sample size in view, which is the honest way to show it until the
+ * numbers are worth trusting.
+ */
+function Par3Misses({ agg }: { agg: Aggregate }) {
+  const rows = [
+    { label: "Green", n: agg.par3Green, tone: "var(--mix-par)" },
+    { label: "Short", n: agg.par3Short, tone: "var(--mix-double)" },
+    { label: "Long",  n: agg.par3Long,  tone: "var(--mix-bogey)" },
+    { label: "Left",  n: agg.par3Left,  tone: "var(--mix-bogey)" },
+    { label: "Right", n: agg.par3Right, tone: "var(--mix-bogey)" },
+  ];
+  const max = Math.max(1, ...rows.map(r => r.n));
+  const untagged = Math.max(0, agg.par3Tracked - rows.reduce((s, r) => s + r.n, 0));
+
+  return (
+    <div className="space-y-2">
+      {rows.map(r => (
+        <div key={r.label} className="flex items-center gap-2">
+          <span className="text-[11px] text-muted-foreground w-11 shrink-0">{r.label}</span>
+          <div className="flex-1 h-2 rounded-full bg-muted/50 overflow-hidden">
+            <div
+              className="h-full rounded-full"
+              style={{ width: `${(r.n / max) * 100}%`, background: r.tone }}
+            />
+          </div>
+          <span className="text-[11px] tabular w-6 text-right">{r.n}</span>
+        </div>
+      ))}
+      {agg.par3Tracked < 20 && (
+        <p className="text-[10px] text-muted-foreground/70 leading-snug pt-1">
+          Too few to read yet — about 20 par 3s before a pattern means anything.
+        </p>
+      )}
+      {untagged > 0 && (
+        <p className="text-[10px] text-muted-foreground/70 leading-snug">
+          {untagged} hole{untagged === 1 ? "" : "s"} missed the green with no direction
+          tagged — counted in the total, not in the bars.
+        </p>
+      )}
     </div>
   );
 }

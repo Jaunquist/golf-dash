@@ -3,7 +3,7 @@ import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { Button } from "@/components/ui/button";
 import { ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import { scoreCssClass } from "@/lib/gameEngine";
-import type { FairwayResult } from "@shared/schema";
+import type { FairwayResult, TeeMiss } from "@shared/schema";
 
 /**
  * Everything one hole can record.
@@ -17,6 +17,8 @@ export interface HoleEntry {
   penalties: number;
   fairway: FairwayResult | null;
   mishit: boolean;
+  /** Par 3s only; null on every other hole and when the green was found. */
+  teeMiss: TeeMiss | null;
 }
 
 /**
@@ -53,6 +55,7 @@ interface HoleInputSheetProps {
   initialPenalties?: number | null;
   initialFairway?: FairwayResult | null;
   initialMishit?: boolean | null;
+  initialTeeMiss?: TeeMiss | null;
   onSave: (hole: number, entry: HoleEntry) => void;
   onDelete: (hole: number) => void;        // reset / clear this hole's score
   onClose: () => void;                     // close WITHOUT saving
@@ -160,6 +163,7 @@ export default function HoleInputSheet({
   initialPenalties,
   initialFairway,
   initialMishit,
+  initialTeeMiss,
   onSave,
   onDelete,
   onClose,
@@ -171,10 +175,13 @@ export default function HoleInputSheet({
   const [penalties, setPenalties] = useState<number>(initialPenalties ?? 0);
   const [fairway, setFairway] = useState<FairwayResult | null>(initialFairway ?? null);
   const [mishit, setMishit] = useState<boolean>(!!initialMishit);
+  const [teeMiss, setTeeMiss] = useState<TeeMiss | null>(initialTeeMiss ?? null);
   const [puttWarn, setPuttWarn] = useState(false);
 
   // A par 3 has no tee shot to a fairway, so the control does not appear there
   const hasFairway = par >= 4;
+  // ...and only a par 3 asks where the tee shot finished relative to the green
+  const hasTeeMiss = par === 3;
 
   // Reset local state whenever the sheet opens on a new hole
   useEffect(() => {
@@ -183,16 +190,22 @@ export default function HoleInputSheet({
     setPenalties(initialPenalties ?? 0);
     setFairway(initialFairway ?? null);
     setMishit(!!initialMishit);
+    setTeeMiss(initialTeeMiss ?? null);
     setPuttWarn(false);
   }, [hole, initialStrokes, initialPutts, initialPenalties, initialFairway,
-      initialMishit, par]);
+      initialMishit, initialTeeMiss, par]);
 
   const entry = (): HoleEntry => ({
     strokes,
     putts,
     penalties,
     fairway: hasFairway ? fairway : null,
-    mishit: hasFairway ? mishit : false,
+    // Mishit applies to any tee shot, par 3s included — a chunked 7-iron is
+    // the same event as a topped drive. The par-4/5-only gate used to sit
+    // here; it now lives in the stats, which still count fairway-hole mishits
+    // against their own denominator so the existing rate is unchanged.
+    mishit,
+    teeMiss: hasTeeMiss ? teeMiss : null,
   });
 
   const handlePuttsInc = () => {
@@ -220,6 +233,15 @@ export default function HoleInputSheet({
   const FAIRWAYS: { key: FairwayResult; label: string }[] = [
     { key: "left",  label: "Left" },
     { key: "hit",   label: "Fairway" },
+    { key: "right", label: "Right" },
+  ];
+
+  // Short first: it is both the most common miss and the one this stat exists
+  // to measure, so it sits under the thumb.
+  const TEE_MISSES: { key: TeeMiss; label: string }[] = [
+    { key: "short", label: "Short" },
+    { key: "long",  label: "Long" },
+    { key: "left",  label: "Left" },
     { key: "right", label: "Right" },
   ];
 
@@ -343,19 +365,25 @@ export default function HoleInputSheet({
                 />
               </div>
 
-              {hasFairway && (
-                <div className="px-3 py-2.5 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-muted-foreground shrink-0">Off the tee</span>
-                    {fairway && (
-                      <button
-                        onPointerDown={e => { e.preventDefault(); setFairway(null); }}
-                        className="text-[10px] text-muted-foreground/60 hover:text-foreground ml-auto"
-                      >
-                        clear
-                      </button>
-                    )}
-                  </div>
+              <div className="px-3 py-2.5 space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-muted-foreground shrink-0">
+                    {hasTeeMiss ? "Tee shot — where it finished" : "Off the tee"}
+                  </span>
+                  {(hasFairway ? fairway : teeMiss) && (
+                    <button
+                      onPointerDown={e => {
+                        e.preventDefault();
+                        if (hasFairway) setFairway(null); else setTeeMiss(null);
+                      }}
+                      className="text-[10px] text-muted-foreground/60 hover:text-foreground ml-auto"
+                    >
+                      clear
+                    </button>
+                  )}
+                </div>
+
+                {hasFairway && (
                   <div className="flex gap-1.5">
                     {FAIRWAYS.map(f => (
                       <button
@@ -374,20 +402,47 @@ export default function HoleInputSheet({
                       </button>
                     ))}
                   </div>
-                  {/* Distance is its own axis: a drive can be short AND left, so
-                      this is a separate flag rather than a fourth direction */}
-                  <button
-                    onPointerDown={e => { e.preventDefault(); setMishit(m => !m); }}
-                    className={`w-full h-8 rounded-xl text-[11px] font-semibold select-none active:scale-95 transition-all border ${
-                      mishit
-                        ? "bg-destructive/15 text-destructive border-destructive/40"
-                        : "bg-muted/50 border-transparent text-muted-foreground"
-                    }`}
-                  >
-                    {mishit ? "Mishit — didn't advance" : "Mishit?"}
-                  </button>
-                </div>
-              )}
+                )}
+
+                {/* Par 3 only. Nothing selected means the green was found —
+                    there is no "hit" chip to tap, so a good tee shot costs no
+                    taps and an unrecorded hole still reads as null. */}
+                {hasTeeMiss && (
+                  <div className="flex gap-1.5">
+                    {TEE_MISSES.map(t => (
+                      <button
+                        key={t.key}
+                        onPointerDown={e => {
+                          e.preventDefault();
+                          setTeeMiss(cur => (cur === t.key ? null : t.key));
+                        }}
+                        className={`flex-1 h-9 rounded-xl text-xs font-semibold select-none active:scale-95 transition-all border ${
+                          teeMiss === t.key
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-muted/50 border-transparent text-muted-foreground"
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Distance is its own axis: a drive can be short AND left, so
+                    this is a separate flag rather than a fourth direction. On
+                    a par 3 it is what separates "short because I took too
+                    little club" from "short because I caught it thin". */}
+                <button
+                  onPointerDown={e => { e.preventDefault(); setMishit(m => !m); }}
+                  className={`w-full h-8 rounded-xl text-[11px] font-semibold select-none active:scale-95 transition-all border ${
+                    mishit
+                      ? "bg-destructive/15 text-destructive border-destructive/40"
+                      : "bg-muted/50 border-transparent text-muted-foreground"
+                  }`}
+                >
+                  {mishit ? "Mishit — didn't advance" : "Mishit?"}
+                </button>
+              </div>
             </div>
 
             {/*
