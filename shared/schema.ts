@@ -89,6 +89,7 @@ export const holeScores = sqliteTable("hole_scores", {
   penalties: integer("penalties"),    // penalty strokes INCLUDED in `strokes`, counted separately
   fairway: text("fairway"),           // "hit" | "left" | "right" — par 4s and 5s only
   mishit: integer("mishit"),          // 1 when the tee shot did not advance properly
+  teeMiss: text("tee_miss"),          // "short" | "long" | "left" | "right" — par 3s only
 });
 
 export const insertHoleScoreSchema = createInsertSchema(holeScores).omit({ id: true });
@@ -97,6 +98,19 @@ export type HoleScore = typeof holeScores.$inferSelect;
 
 /** The direction half of the tee-shot result. Distance is `mishit`, separately. */
 export type FairwayResult = "hit" | "left" | "right";
+
+/**
+ * Where a par-3 tee shot finished, when it missed the green.
+ *
+ * Deliberately NOT the same vocabulary as `FairwayResult`. On a par 4 the
+ * question is which side you missed, because the trouble is down the sides.
+ * On a par 3 the question that separates a club-selection problem from a
+ * contact problem is short vs pin-high, and "hit" has no place here at all —
+ * a green found in one is recorded by leaving this null, the same way an
+ * untracked hole reads as null. Paired with `mishit`, which distinguishes
+ * short because you took too little club from short because you caught it thin.
+ */
+export type TeeMiss = "short" | "long" | "left" | "right";
 
 // ---- App settings (key-value) ----
 export const settings = sqliteTable("settings", {
